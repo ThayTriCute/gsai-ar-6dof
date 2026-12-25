@@ -82,6 +82,39 @@
   }
   .kpi-card .kl { font-size: 10px; color: #94a3b8; line-height: 1.25; }
   .kpi-card .kv { font-size: 12px; font-weight: 800; color: #34d399; margin-top: 2px; line-height: 1.25; word-break: break-word; }
+  .preset-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  button.preset-chip {
+    appearance: none;
+    border: 1px solid rgba(148, 163, 184, 0.38);
+    background: rgba(15, 31, 56, 0.90);
+    color: #cbd5e1;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    white-space: nowrap;
+  }
+  button.preset-chip.active {
+    background: linear-gradient(135deg, #0284c7, #0f766e);
+    border-color: #34d399;
+    color: #fff;
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.32);
+  }
+  .live-slider-box {
+    background: rgba(15, 31, 56, 0.78);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    border-radius: 10px;
+    padding: 6px 9px;
+    margin-bottom: 8px;
+  }
+  .live-slider-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11.5px; font-weight: 700; color: #e2e8f0; margin-bottom: 3px;
+  }
+  .live-slider-head span.sv { color: #fbbf24; font-variant-numeric: tabular-nums; }
+  #liveHeightInp { width: 100%; accent-color: #34d399; touch-action: manipulation; }
   .top-row {
     position: relative; z-index: 12;
     display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
@@ -251,47 +284,173 @@
     toastTimer = setTimeout(() => { toastEl.style.display = "none"; }, 3000);
   }
 
-  // Mô hình mẫu mặc định (dùng khi mở trực tiếp trang không kèm #d=).
-  const DEMO_SCENE = {
-    t: "Hình chóp S.ABCD (mẫu AR 6DoF)",
-    s: "Toán lớp 11 · Hình học không gian · Chóp tứ giác S.ABCD",
-    c: [
-      ["Chiều cao đỉnh S", "2,8"],
-      ["Trung điểm", "M ∈ SA, N ∈ SB"]
-    ],
-    k: [
-      ["Loại hình", "Chóp tứ giác"],
-      ["Đáy ABCD", "Hình bình hành"],
-      ["Tính chất", "MN ∥ AB ∥ CD"],
-      ["Quy ước", "Nét đứt = cạnh khuất"]
-    ],
-    l: [
-      [-1.4, -1.1, 0,  1.4, -1.1, 0, "#f8fafc", 2.4],
-      [ 1.4, -1.1, 0,  1.4,  1.1, 0, "#34d399", 2.4],
-      [ 1.4,  1.1, 0, -1.4,  1.1, 0, "#f8fafc", 2.4],
-      [-1.4,  1.1, 0, -1.4, -1.1, 0, "#f8fafc", 2.4],
-      [ 0.0,  0.0, 2.8, -1.4, -1.1, 0, "#f8fafc", 2.4],
-      [ 0.0,  0.0, 2.8,  1.4, -1.1, 0, "#f8fafc", 2.4],
-      [ 0.0,  0.0, 2.8,  1.4,  1.1, 0, "#f8fafc", 2.4],
-      [ 0.0,  0.0, 2.8, -1.4,  1.1, 0, "#f8fafc", 2.4],
-      [ 0.0,  0.0, 0.0,  0.0,  0.0, 2.8, "#38bdf8", 1.8],
-      [-0.7, -0.55, 1.4, 0.7, -0.55, 1.4, "#34d399", 2.6]
-    ],
-    f: [
-      [[-1.4,-1.1,0, 1.4,-1.1,0, 1.4,1.1,0, -1.4,1.1,0], "#fbbf24", 0.22],
-      [[0,0,2.8, 1.4,-1.1,0, 1.4,1.1,0], "#38bdf8", 0.30]
-    ],
-    p: [
-      [ 0.0,  0.0, 2.8, "#f8fafc", 6,   "S"],
-      [-1.4, -1.1, 0.0, "#fde047", 5,   "A"],
-      [ 1.4, -1.1, 0.0, "#fde047", 5,   "B"],
-      [ 1.4,  1.1, 0.0, "#fde047", 5,   "C"],
-      [-1.4,  1.1, 0.0, "#fde047", 5,   "D"],
-      [ 0.0,  0.0, 0.0, "#38bdf8", 4,   "O"],
-      [-0.7, -0.55, 1.4, "#34d399", 5.5, "M"],
-      [ 0.7, -0.55, 1.4, "#34d399", 5.5, "N"]
-    ]
-  };
+  // Thư viện 5 khối 3D tương tác trực tiếp ngay trong AR 6DoF (kèm chế độ nhận mô hình #d= từ 5 app GSAI).
+  function fmtVi(n, d) {
+    return Number.isFinite(n) ? n.toFixed(d === undefined ? 2 : d).replace(".", ",") : "—";
+  }
+  function scaleCustomHeight(src, hFactor) {
+    const zs = [];
+    if (Array.isArray(src.l)) {
+      for (const s of src.l) {
+        if (Array.isArray(s) && s.length >= 6 && Number.isFinite(Number(s[2])) && Number.isFinite(Number(s[5]))) {
+          zs.push(Number(s[2]), Number(s[5]));
+        }
+      }
+    }
+    if (Array.isArray(src.p)) {
+      for (const pt of src.p) {
+        if (Array.isArray(pt) && pt.length >= 3 && Number.isFinite(Number(pt[2]))) zs.push(Number(pt[2]));
+      }
+    }
+    if (!zs.length || Math.abs(hFactor - 1.0) < 1e-4) return src;
+    const zMin = Math.min.apply(null, zs);
+    const sz = v => zMin + (Number(v) - zMin) * hFactor;
+    return {
+      t: src.t, s: src.s,
+      c: Array.isArray(src.c) ? src.c.slice() : [],
+      k: Array.isArray(src.k) ? src.k.slice() : [],
+      l: Array.isArray(src.l) ? src.l.map(s => (Array.isArray(s) && s.length >= 6) ? [s[0], s[1], sz(s[2]), s[3], s[4], sz(s[5]), s[6], s[7]] : s) : [],
+      f: Array.isArray(src.f) ? src.f.map(fl => {
+        if (!Array.isArray(fl) || !Array.isArray(fl[0])) return fl;
+        const flat = fl[0].slice();
+        for (let i = 2; i < flat.length; i += 3) flat[i] = sz(flat[i]);
+        return [flat, fl[1], fl[2]];
+      }) : [],
+      p: Array.isArray(src.p) ? src.p.map(pt => (Array.isArray(pt) && pt.length >= 3) ? [pt[0], pt[1], sz(pt[2]), pt[3], pt[4], pt[5]] : pt) : []
+    };
+  }
+  const PRESET_LIST = [
+    ["pyramid4", "Chóp S.ABCD"],
+    ["pyramid3", "Chóp S.ABC"],
+    ["prism3", "Lăng trụ đứng"],
+    ["cube", "Lập phương Oxyz"],
+    ["lamp", "Đèn lồng Tây An"]
+  ];
+  function buildPresetScene(id, hFactor) {
+    const hf = Math.max(0.5, Math.min(1.8, Number(hFactor) || 1.0));
+    if (id === "pyramid3") {
+      const h = +(2.6 * hf).toFixed(2);
+      const A = [-1.4, -1.0, 0], B = [1.4, -1.0, 0], C = [0.0, 1.45, 0], S = [0.0, -0.15, h];
+      const H = [0.0, -0.15, 0];
+      const M = [(S[0]+A[0])/2, (S[1]+A[1])/2, h/2], N = [(S[0]+B[0])/2, (S[1]+B[1])/2, h/2];
+      return {
+        t: "Chóp tam giác S.ABC (AR 6DoF)",
+        s: "Toán lớp 11 · Chóp tam giác · Đường cao SH & đường trung bình MN",
+        c: [["Chiều cao SH", fmtVi(h, 2)], ["Cạnh đáy AB", "2,80"], ["Đoạn MN", "1,40 (= AB/2)"]],
+        k: [["Loại hình", "Chóp tam giác"], ["Đáy ABC", "Tam giác cân"], ["Thể tích V", fmtVi((1/3) * 0.5 * 2.8 * 2.45 * h, 2)], ["Tính chất", "MN ∥ AB"]],
+        l: [
+          A.concat(B, "#34d399", 2.4), B.concat(C, "#f8fafc", 2.4), C.concat(A, "#f8fafc", 2.4),
+          S.concat(A, "#f8fafc", 2.4), S.concat(B, "#f8fafc", 2.4), S.concat(C, "#f8fafc", 2.4),
+          H.concat(S, "#38bdf8", 1.9), M.concat(N, "#34d399", 2.6)
+        ],
+        f: [[A.concat(B, C), "#fbbf24", 0.24], [S.concat(B, C), "#38bdf8", 0.30]],
+        p: [S.concat("#f8fafc", 6, "S"), A.concat("#fde047", 5, "A"), B.concat("#fde047", 5, "B"), C.concat("#fde047", 5, "C"), H.concat("#38bdf8", 4, "H"), M.concat("#34d399", 5.2, "M"), N.concat("#34d399", 5.2, "N")]
+      };
+    }
+    if (id === "prism3") {
+      const h = +(2.2 * hf).toFixed(2);
+      const A = [-1.3, -0.9, 0], B = [1.3, -0.9, 0], C = [0.0, 1.35, 0];
+      const A1 = [-1.3, -0.9, h], B1 = [1.3, -0.9, h], C1 = [0.0, 1.35, h];
+      const sArea = 0.5 * 2.6 * 2.25;
+      return {
+        t: "Lăng trụ đứng ABC.A'B'C'",
+        s: "Toán lớp 11 · Lăng trụ tam giác đứng · Cạnh bên ⊥ đáy",
+        c: [["Chiều cao h", fmtVi(h, 2)], ["Diện tích đáy Sđ", fmtVi(sArea, 2)]],
+        k: [["Loại hình", "Lăng trụ đứng"], ["Đáy", "Tam giác ABC"], ["Thể tích V", fmtVi(sArea * h, 2)], ["Quan hệ", "AA' ∥ BB' ∥ CC'"]],
+        l: [
+          A.concat(B, "#f8fafc", 2.4), B.concat(C, "#f8fafc", 2.4), C.concat(A, "#f8fafc", 2.4),
+          A1.concat(B1, "#38bdf8", 2.4), B1.concat(C1, "#38bdf8", 2.4), C1.concat(A1, "#38bdf8", 2.4),
+          A.concat(A1, "#34d399", 2.3), B.concat(B1, "#34d399", 2.3), C.concat(C1, "#34d399", 2.3)
+        ],
+        f: [[A.concat(B, C), "#fbbf24", 0.22], [A1.concat(B1, C1), "#38bdf8", 0.26], [A.concat(B, B1, A1), "#34d399", 0.18]],
+        p: [A.concat("#fde047", 4.8, "A"), B.concat("#fde047", 4.8, "B"), C.concat("#fde047", 4.8, "C"), A1.concat("#7dd3fc", 5, "A'"), B1.concat("#7dd3fc", 5, "B'"), C1.concat("#7dd3fc", 5, "C'")]
+      };
+    }
+    if (id === "cube") {
+      const a = 2.0, h = +(2.0 * hf).toFixed(2);
+      const O = [0, 0, 0], A = [a, 0, 0], B = [a, a, 0], C = [0, a, 0];
+      const O1 = [0, 0, h], A1 = [a, 0, h], B1 = [a, a, h], C1 = [0, a, h];
+      const diag = Math.sqrt(a*a + a*a + h*h);
+      return {
+        t: "Hình hộp / Lập phương Oxyz",
+        s: "Toán lớp 12 · Tọa độ Oxyz · Đường chéo không gian OB'",
+        c: [["Cạnh đáy a", "2,00"], ["Chiều cao c", fmtVi(h, 2)]],
+        k: [["Loại hình", Math.abs(h - a) < 0.05 ? "Lập phương" : "Hộp chữ nhật"], ["Đường chéo OB'", fmtVi(diag, 2)], ["Thể tích V", fmtVi(a * a * h, 2)], ["Tọa độ B'", "(" + fmtVi(a,0) + "; " + fmtVi(a,0) + "; " + fmtVi(h,1) + ")"]],
+        l: [
+          O.concat(A, "#f87171", 2.6), O.concat(C, "#34d399", 2.6), O.concat(O1, "#38bdf8", 2.6),
+          A.concat(B, "#f8fafc", 2.2), B.concat(C, "#f8fafc", 2.2),
+          O1.concat(A1, "#f8fafc", 2.2), A1.concat(B1, "#f8fafc", 2.2), B1.concat(C1, "#f8fafc", 2.2), C1.concat(O1, "#f8fafc", 2.2),
+          A.concat(A1, "#f8fafc", 2.2), B.concat(B1, "#f8fafc", 2.2), C.concat(C1, "#f8fafc", 2.2),
+          O.concat(B1, "#fbbf24", 2.6)
+        ],
+        f: [[O.concat(A, B, C), "#38bdf8", 0.16], [O1.concat(A1, B1, C1), "#34d399", 0.18]],
+        p: [O.concat("#f8fafc", 5, "O"), A.concat("#f87171", 5, "A"), B.concat("#fde047", 5, "B"), C.concat("#34d399", 5, "C"), O1.concat("#38bdf8", 5, "O'"), A1.concat("#cbd5e1", 4.5, "A'"), B1.concat("#fbbf24", 5.8, "B'"), C1.concat("#cbd5e1", 4.5, "C'")]
+      };
+    }
+    if (id === "lamp") {
+      const P = 40, half = 1.25, h = +(2.5 * hf).toFixed(2);
+      const A = [-half, -half, 0.8], B = [half, -half, 0.8], C = [half, half, 0.8], D = [-half, half, 0.8];
+      const O = [0, 0, 0.8], S = [0, 0, 0.8 + h], Ptip = [0, 0, 0.0];
+      const wire = Math.sqrt(half*half*2 + h*h);
+      const cosA = h / wire;
+      const T = P / (4 * cosA);
+      const ang = Math.acos(Math.max(-1, Math.min(1, cosA))) * 180 / Math.PI * 2;
+      return {
+        t: "Đèn lồng Chùa Tây An (AR 6DoF)",
+        s: "Toán lớp 12 · Cân bằng 4 lực căng dây SA, SB, SC, SD",
+        c: [["Trọng lượng P", "40 N"], ["Chiều cao dây h", fmtVi(h, 2) + " m"]],
+        k: [["Lực căng mỗi dây T", fmtVi(T, 1) + " N"], ["Góc ở đỉnh ∠ASC", fmtVi(ang, 1) + "°"], ["Số dây treo", "4 dây đều"], ["Trạng thái", "ΣF⃗ = 0⃗ (cân bằng)"]],
+        l: [
+          A.concat(B, "#fbbf24", 2.4), B.concat(C, "#fbbf24", 2.4), C.concat(D, "#fbbf24", 2.4), D.concat(A, "#fbbf24", 2.4),
+          S.concat(A, "#cbd5e1", 2.0), S.concat(B, "#cbd5e1", 2.0), S.concat(C, "#cbd5e1", 2.0), S.concat(D, "#cbd5e1", 2.0),
+          C.concat([C[0]+(S[0]-C[0])*0.42, C[1]+(S[1]-C[1])*0.42, C[2]+(S[2]-C[2])*0.42], "#38bdf8", 3.0),
+          O.concat(Ptip, "#fb7185", 3.0), O.concat(S, "#94a3b8", 1.5)
+        ],
+        f: [[A.concat(B, C, D), "#fbbf24", 0.28]],
+        p: [
+          S.concat("#f8fafc", 5.8, "S (móc)"), A.concat("#fde047", 4.6, "A"), B.concat("#fde047", 4.6, "B"),
+          C.concat("#fde047", 4.6, "C"), D.concat("#fde047", 4.6, "D"), O.concat("#34d399", 4.6, "O"),
+          [0.72, 0.72, 0.8 + h * 0.45, "#38bdf8", 0, "T = " + fmtVi(T, 1) + " N"],
+          [0.0, 0.0, 0.05, "#fb7185", 0, "P = 40 N"]
+        ]
+      };
+    }
+    // Mặc định: Chóp tứ giác S.ABCD
+    const h = +(2.8 * hf).toFixed(2);
+    return {
+      t: "Hình chóp S.ABCD (AR 6DoF)",
+      s: "Toán lớp 11 · Hình học không gian · Chóp tứ giác S.ABCD",
+      c: [["Chiều cao đỉnh S", fmtVi(h, 2)], ["Trung điểm", "M ∈ SA, N ∈ SB"]],
+      k: [["Loại hình", "Chóp tứ giác"], ["Đáy ABCD", "Hình bình hành"], ["Tính chất", "MN ∥ AB ∥ CD"], ["Quy ước", "Nét đứt = cạnh khuất"]],
+      l: [
+        [-1.4, -1.1, 0,  1.4, -1.1, 0, "#f8fafc", 2.4],
+        [ 1.4, -1.1, 0,  1.4,  1.1, 0, "#34d399", 2.4],
+        [ 1.4,  1.1, 0, -1.4,  1.1, 0, "#f8fafc", 2.4],
+        [-1.4,  1.1, 0, -1.4, -1.1, 0, "#f8fafc", 2.4],
+        [ 0.0,  0.0, h, -1.4, -1.1, 0, "#f8fafc", 2.4],
+        [ 0.0,  0.0, h,  1.4, -1.1, 0, "#f8fafc", 2.4],
+        [ 0.0,  0.0, h,  1.4,  1.1, 0, "#f8fafc", 2.4],
+        [ 0.0,  0.0, h, -1.4,  1.1, 0, "#f8fafc", 2.4],
+        [ 0.0,  0.0, 0.0, 0.0, 0.0, h, "#38bdf8", 1.8],
+        [-0.7, -0.55, h/2, 0.7, -0.55, h/2, "#34d399", 2.6]
+      ],
+      f: [
+        [[-1.4,-1.1,0, 1.4,-1.1,0, 1.4,1.1,0, -1.4,1.1,0], "#fbbf24", 0.22],
+        [[0,0,h, 1.4,-1.1,0, 1.4,1.1,0], "#38bdf8", 0.30]
+      ],
+      p: [
+        [ 0.0,  0.0, h, "#f8fafc", 6,   "S"],
+        [-1.4, -1.1, 0.0, "#fde047", 5,   "A"],
+        [ 1.4, -1.1, 0.0, "#fde047", 5,   "B"],
+        [ 1.4,  1.1, 0.0, "#fde047", 5,   "C"],
+        [-1.4,  1.1, 0.0, "#fde047", 5,   "D"],
+        [ 0.0,  0.0, 0.0, "#38bdf8", 4,   "O"],
+        [-0.7, -0.55, h/2, "#34d399", 5.5, "M"],
+        [ 0.7, -0.55, h/2, "#34d399", 5.5, "N"]
+      ]
+    };
+  }
+  const DEMO_SCENE = buildPresetScene("pyramid4", 1.0);
 
   function b64UrlDecodeUtf8(s) {
     let b64 = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
@@ -554,25 +713,36 @@
     ]);
   }
 
-  const scene = loadSceneFromHash();
+  const customHashScene = loadSceneFromHash();
+  const hasCustomHash = customHashScene !== DEMO_SCENE;
+  let activePreset = hasCustomHash ? "custom" : "pyramid4";
+  let liveHFactor = 1.0;
+  let scene = hasCustomHash ? customHashScene : buildPresetScene("pyramid4", 1.0);
   titleEl.textContent = scene.t || "Mô hình AR 6DoF";
   if (typeof scene.s === "string" && scene.s.trim()) {
     subEl.textContent = scene.s.trim().slice(0, 140);
   }
-  const geo = buildGeometry(scene);
+  let geo = buildGeometry(scene);
 
   // Tạo node nhãn 3D bằng textContent (an toàn tuyệt đối chống XSS).
   const labelEls = [];
-  if (labelLayer && Array.isArray(geo.labels)) {
-    for (const lb of geo.labels) {
-      const el = document.createElement("div");
-      el.className = "pt-lbl";
-      el.textContent = lb.text;
-      el.style.borderColor = lb.color;
-      labelLayer.appendChild(el);
-      labelEls.push({ el, pos: lb.pos });
+  function rebuildLabelNodes(labels) {
+    if (labelLayer) {
+      while (labelLayer.firstChild) labelLayer.removeChild(labelLayer.firstChild);
+    }
+    labelEls.length = 0;
+    if (labelLayer && Array.isArray(labels)) {
+      for (const lb of labels) {
+        const el = document.createElement("div");
+        el.className = "pt-lbl";
+        el.textContent = lb.text;
+        el.style.borderColor = lb.color;
+        labelLayer.appendChild(el);
+        labelEls.push({ el, pos: lb.pos });
+      }
     }
   }
+  rebuildLabelNodes(geo.labels);
   let showLabels = true;
   function hideAllLabels() {
     for (const item of labelEls) item.el.style.display = "none";
@@ -600,24 +770,22 @@
     }
   }
 
-  // Dựng ngăn kéo Thông số & KPIs giống Phòng Lab Trạm 1 (chỉ dùng textContent).
-  function populateInfoDrawer() {
-    if (!infoDrawer) return;
-    while (infoDrawer.firstChild) infoDrawer.removeChild(infoDrawer.firstChild);
+  // Dựng ngăn kéo điều khiển tương tác (chọn khối 3D + thanh trượt chiều cao + thẻ KPI kết quả đo).
+  let dynamicInfoBox = null;
+  let liveHeightValEl = null;
+  let presetChipEls = [];
+  let rebuildSceneFn = null;
+
+  function renderDynamicStats() {
+    if (!dynamicInfoBox) return;
+    while (dynamicInfoBox.firstChild) dynamicInfoBox.removeChild(dynamicInfoBox.firstChild);
     const params = Array.isArray(scene.c) ? scene.c.filter(r => Array.isArray(r) && r.length >= 2) : [];
     const kpis = Array.isArray(scene.k) ? scene.k.filter(r => Array.isArray(r) && r.length >= 2) : [];
-    if (!params.length && !kpis.length) {
-      const msg = document.createElement("div");
-      msg.className = "info-sec-title";
-      msg.textContent = "Chưa có thông số kèm theo (hãy mở từ Phòng Lab Trạm 1 để mang đủ số liệu).";
-      infoDrawer.appendChild(msg);
-      return;
-    }
     if (params.length) {
       const h = document.createElement("div");
       h.className = "info-sec-title";
-      h.textContent = "Thông số mô hình đang xem";
-      infoDrawer.appendChild(h);
+      h.textContent = "Thông số hiện tại";
+      dynamicInfoBox.appendChild(h);
       const list = document.createElement("div");
       list.className = "param-list";
       for (const r of params.slice(0, 12)) {
@@ -632,13 +800,13 @@
         row.appendChild(vSpan);
         list.appendChild(row);
       }
-      infoDrawer.appendChild(list);
+      dynamicInfoBox.appendChild(list);
     }
     if (kpis.length) {
       const h2 = document.createElement("div");
       h2.className = "info-sec-title";
-      h2.textContent = "Kết quả & Đại lượng (Trạm 1)";
-      infoDrawer.appendChild(h2);
+      h2.textContent = "Kết quả đo (chỉ đọc)";
+      dynamicInfoBox.appendChild(h2);
       const grid = document.createElement("div");
       grid.className = "kpi-grid";
       for (const k of kpis.slice(0, 12)) {
@@ -654,10 +822,73 @@
         card.appendChild(kv);
         grid.appendChild(card);
       }
-      infoDrawer.appendChild(grid);
+      dynamicInfoBox.appendChild(grid);
     }
   }
-  populateInfoDrawer();
+  function syncPresetChips() {
+    for (const item of presetChipEls) {
+      item.btn.classList.toggle("active", item.id === activePreset);
+    }
+  }
+  function initInfoDrawer() {
+    if (!infoDrawer) return;
+    while (infoDrawer.firstChild) infoDrawer.removeChild(infoDrawer.firstChild);
+    presetChipEls = [];
+    const hPick = document.createElement("div");
+    hPick.className = "info-sec-title";
+    hPick.textContent = "Chọn nhanh khối 3D (bấm đổi trực tiếp)";
+    infoDrawer.appendChild(hPick);
+    const chipRow = document.createElement("div");
+    chipRow.className = "preset-chips";
+    const items = hasCustomHash ? [["custom", "📌 Từ Trạm 1"]].concat(PRESET_LIST) : PRESET_LIST;
+    for (const it of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-chip";
+      btn.textContent = it[1];
+      btn.addEventListener("click", () => {
+        activePreset = it[0];
+        syncPresetChips();
+        if (rebuildSceneFn) rebuildSceneFn();
+      });
+      chipRow.appendChild(btn);
+      presetChipEls.push({ id: it[0], btn });
+    }
+    infoDrawer.appendChild(chipRow);
+
+    const sBox = document.createElement("div");
+    sBox.className = "live-slider-box";
+    const sHead = document.createElement("div");
+    sHead.className = "live-slider-head";
+    const sLbl = document.createElement("span");
+    sLbl.textContent = "Chiều cao khối (h)";
+    liveHeightValEl = document.createElement("span");
+    liveHeightValEl.className = "sv";
+    liveHeightValEl.textContent = fmtVi(liveHFactor, 2) + "×";
+    sHead.appendChild(sLbl);
+    sHead.appendChild(liveHeightValEl);
+    const sInp = document.createElement("input");
+    sInp.id = "liveHeightInp";
+    sInp.type = "range";
+    sInp.min = "0.5";
+    sInp.max = "1.8";
+    sInp.step = "0.05";
+    sInp.value = String(liveHFactor);
+    sInp.addEventListener("input", () => {
+      liveHFactor = parseFloat(sInp.value) || 1.0;
+      liveHeightValEl.textContent = fmtVi(liveHFactor, 2) + "×";
+      if (rebuildSceneFn) rebuildSceneFn();
+    });
+    sBox.appendChild(sHead);
+    sBox.appendChild(sInp);
+    infoDrawer.appendChild(sBox);
+
+    dynamicInfoBox = document.createElement("div");
+    infoDrawer.appendChild(dynamicInfoBox);
+    syncPresetChips();
+    renderDynamicStats();
+  }
+  initInfoDrawer();
 
   let showInfo = false;
   function syncToggleButtons() {
@@ -742,9 +973,29 @@
     const bCol = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bCol); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.col), gl.STATIC_DRAW);
     return { bPos, bNrm, bCol, count };
   }
-  const opMesh = makeMesh(geo.op);
-  const trMesh = makeMesh(geo.tr);
+  function deleteMesh(mesh) {
+    if (!mesh) return;
+    if (typeof gl.deleteBuffer === "function") {
+      if (mesh.bPos) gl.deleteBuffer(mesh.bPos);
+      if (mesh.bNrm) gl.deleteBuffer(mesh.bNrm);
+      if (mesh.bCol) gl.deleteBuffer(mesh.bCol);
+    }
+  }
+  let opMesh = makeMesh(geo.op);
+  let trMesh = makeMesh(geo.tr);
   const retMesh = makeMesh(geo.ret);
+  rebuildSceneFn = function () {
+    scene = activePreset === "custom" ? scaleCustomHeight(customHashScene, liveHFactor) : buildPresetScene(activePreset, liveHFactor);
+    titleEl.textContent = scene.t || "Mô hình AR 6DoF";
+    subEl.textContent = (typeof scene.s === "string" && scene.s.trim()) ? scene.s.trim().slice(0, 140) : "Xoay 1 ngón · Chụm 2 ngón thu phóng · Mở bằng Chrome Android để đặt lên sàn thật";
+    geo = buildGeometry(scene);
+    deleteMesh(opMesh);
+    deleteMesh(trMesh);
+    opMesh = makeMesh(geo.op);
+    trMesh = makeMesh(geo.tr);
+    rebuildLabelNodes(geo.labels);
+    renderDynamicStats();
+  };
 
   function drawMesh(mesh, mvp, modelMat, unlit) {
     if (!mesh.count) return;
