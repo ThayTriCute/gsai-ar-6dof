@@ -36,6 +36,52 @@
     display: flex; flex-direction: column; justify-content: space-between;
     padding: max(12px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom));
   }
+  #labelLayer {
+    position: fixed; inset: 0; pointer-events: none; z-index: 8; overflow: hidden;
+  }
+  .pt-lbl {
+    position: absolute; left: 0; top: 0;
+    padding: 2px 6px; border-radius: 6px;
+    background: rgba(7, 17, 32, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.42);
+    color: #f8fafc;
+    font-size: 11.5px; font-weight: 800; line-height: 1.2;
+    white-space: nowrap;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    will-change: transform;
+    display: none;
+  }
+  #infoDrawer {
+    pointer-events: auto;
+    width: min(440px, 94vw);
+    max-height: 36vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background: rgba(7, 17, 32, 0.90);
+    border: 1px solid rgba(56, 189, 248, 0.50);
+    border-radius: 14px;
+    padding: 10px 12px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58);
+  }
+  .info-sec-title {
+    font-size: 10.5px; font-weight: 800; letter-spacing: 0.4px;
+    color: #7dd3fc; text-transform: uppercase; margin: 2px 0 6px;
+  }
+  .param-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .param-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: 11.5px; color: #e2e8f0;
+    padding: 4px 8px; border-radius: 8px; background: rgba(15, 31, 56, 0.72);
+  }
+  .param-row .pv { color: #fbbf24; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .kpi-card {
+    background: rgba(15, 31, 56, 0.82); border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 9px; padding: 6px 8px;
+  }
+  .kpi-card .kl { font-size: 10px; color: #94a3b8; line-height: 1.25; }
+  .kpi-card .kv { font-size: 12px; font-weight: 800; color: #34d399; margin-top: 2px; line-height: 1.25; word-break: break-word; }
   .top-row {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
   }
@@ -101,6 +147,11 @@
     border-color: rgba(248, 113, 113, 0.65);
     color: #fee2e2;
   }
+  button.btn.active {
+    background: rgba(14, 165, 233, 0.30);
+    border-color: var(--accent);
+    color: #e0f2fe;
+  }
   button.btn:disabled {
     opacity: 0.55; cursor: not-allowed; box-shadow: none;
   }
@@ -127,6 +178,7 @@
 <canvas id="glCanvas"></canvas>
 
 <div id="xrOverlay">
+  <div id="labelLayer"></div>
   <div class="top-row">
     <div class="title-card">
       <h1 id="modelTitle">Hình chóp S.ABCD (AR 6DoF)</h1>
@@ -136,10 +188,13 @@
   </div>
 
   <div class="bottom-stack">
+    <div id="infoDrawer" class="hide"></div>
     <div class="prompt-pill" id="promptPill">Kéo xoay 360° để xem trước, rồi bấm Đặt lên sàn thật!</div>
 
     <div class="dock" id="previewDock">
       <button class="btn primary" id="btnStartXR">🧊 Bắt đầu AR 6DoF (Quét sàn thật)</button>
+      <button class="btn active" id="btnToggleLabels">🏷️ Nhãn</button>
+      <button class="btn" id="btnToggleInfo">📊 Thông số</button>
       <button class="btn" id="btnResetView">↺ Đặt lại góc</button>
     </div>
 
@@ -152,6 +207,8 @@
         <span>Xoay</span>
         <input id="arRotInp" type="range" min="0" max="360" step="2" value="0">
       </div>
+      <button class="btn active" id="btnToggleLabelsAR">🏷️ Nhãn</button>
+      <button class="btn" id="btnToggleInfoAR">📊 Thông số</button>
       <button class="btn" id="btnRelocate">↺ Đặt lại vị trí</button>
       <button class="btn danger" id="btnExitXR">✕ Thoát AR</button>
     </div>
@@ -164,6 +221,8 @@
 (function () {
   const canvas = document.getElementById("glCanvas");
   const overlayEl = document.getElementById("xrOverlay");
+  const labelLayer = document.getElementById("labelLayer");
+  const infoDrawer = document.getElementById("infoDrawer");
   const titleEl = document.getElementById("modelTitle");
   const subEl = document.getElementById("modelSub");
   const badgeEl = document.getElementById("xrBadge");
@@ -171,6 +230,10 @@
   const previewDock = document.getElementById("previewDock");
   const arDock = document.getElementById("arDock");
   const btnStartXR = document.getElementById("btnStartXR");
+  const btnToggleLabels = document.getElementById("btnToggleLabels");
+  const btnToggleLabelsAR = document.getElementById("btnToggleLabelsAR");
+  const btnToggleInfo = document.getElementById("btnToggleInfo");
+  const btnToggleInfoAR = document.getElementById("btnToggleInfoAR");
   const btnResetView = document.getElementById("btnResetView");
   const btnRelocate = document.getElementById("btnRelocate");
   const btnExitXR = document.getElementById("btnExitXR");
@@ -189,6 +252,17 @@
   // Mô hình mẫu mặc định (dùng khi mở trực tiếp trang không kèm #d=).
   const DEMO_SCENE = {
     t: "Hình chóp S.ABCD (mẫu AR 6DoF)",
+    s: "Toán lớp 11 · Hình học không gian · Chóp tứ giác S.ABCD",
+    c: [
+      ["Chiều cao đỉnh S", "2,8"],
+      ["Trung điểm", "M ∈ SA, N ∈ SB"]
+    ],
+    k: [
+      ["Loại hình", "Chóp tứ giác"],
+      ["Đáy ABCD", "Hình bình hành"],
+      ["Tính chất", "MN ∥ AB ∥ CD"],
+      ["Quy ước", "Nét đứt = cạnh khuất"]
+    ],
     l: [
       [-1.4, -1.1, 0,  1.4, -1.1, 0, "#f8fafc", 2.4],
       [ 1.4, -1.1, 0,  1.4,  1.1, 0, "#34d399", 2.4],
@@ -206,14 +280,14 @@
       [[0,0,2.8, 1.4,-1.1,0, 1.4,1.1,0], "#38bdf8", 0.30]
     ],
     p: [
-      [ 0.0,  0.0, 2.8, "#f8fafc", 6],
-      [-1.4, -1.1, 0.0, "#fde047", 5],
-      [ 1.4, -1.1, 0.0, "#fde047", 5],
-      [ 1.4,  1.1, 0.0, "#fde047", 5],
-      [-1.4,  1.1, 0.0, "#fde047", 5],
-      [ 0.0,  0.0, 0.0, "#38bdf8", 4],
-      [-0.7, -0.55, 1.4, "#34d399", 5.5],
-      [ 0.7, -0.55, 1.4, "#34d399", 5.5]
+      [ 0.0,  0.0, 2.8, "#f8fafc", 6,   "S"],
+      [-1.4, -1.1, 0.0, "#fde047", 5,   "A"],
+      [ 1.4, -1.1, 0.0, "#fde047", 5,   "B"],
+      [ 1.4,  1.1, 0.0, "#fde047", 5,   "C"],
+      [-1.4,  1.1, 0.0, "#fde047", 5,   "D"],
+      [ 0.0,  0.0, 0.0, "#38bdf8", 4,   "O"],
+      [-0.7, -0.55, 1.4, "#34d399", 5.5, "M"],
+      [ 0.7, -0.55, 1.4, "#34d399", 5.5, "N"]
     ]
   };
 
@@ -328,7 +402,10 @@
         if (!Array.isArray(pt) || pt.length < 3) continue;
         const p = finiteYup(pt[0], pt[1], pt[2]);
         if (!p) continue;
-        pts.push({ p, rgba: parseColor(pt[3], [0.99, 0.88, 0.28], 1.0), r: Number(pt[4]) || 4.8 });
+        const rawR = pt[4] === undefined ? 4.8 : Number(pt[4]);
+        const rVal = Number.isFinite(rawR) ? rawR : 4.8;
+        const lbl = typeof pt[5] === "string" ? pt[5].trim().slice(0, 28) : "";
+        pts.push({ p, rgba: parseColor(pt[3], [0.99, 0.88, 0.28], 1.0), r: rVal, label: lbl });
         all.push(p);
       }
     }
@@ -343,7 +420,7 @@
     const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
     const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6);
     const scale = 0.36 / span; // Chuẩn hóa 36cm thực tế trên sàn gạch.
-    const xf = p => [(p[0] - cx) * scale, (p[1] - minY) * scale, (p[2] - cz) * scale];
+    const xf = p => [(p[0] - cx) * scale, (p[1] - minY) * scale + 0.012, (p[2] - cz) * scale];
 
     function pushTri(buf, v0, v1, v2, rgba) {
       const n = vNorm(vCross(vSub(v1, v0), vSub(v2, v0)));
@@ -388,15 +465,22 @@
       }
     }
 
-    // Khối bát diện nổi rõ cho các đỉnh.
+    // Khối bát diện nổi rõ cho các đỉnh & neo nhãn 3D (r <= 0 chỉ hiện nhãn mũi tên/vectơ).
     const octD = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
     const octF = [[0,2,4],[4,2,1],[1,2,5],[5,2,0],[4,3,0],[1,3,4],[5,3,1],[0,3,5]];
+    const labels = [];
     for (const pt of pts) {
       const c = xf(pt.p);
-      const rad = Math.max(0.0065, Math.min(0.017, 0.0048 + pt.r * 0.0012));
-      const vs = octD.map(dv => vAdd(c, vScale(dv, rad)));
-      const col = [pt.rgba[0], pt.rgba[1], pt.rgba[2], 1.0];
-      for (const f of octF) pushTri(op, vs[f[0]], vs[f[1]], vs[f[2]], col);
+      if (pt.r > 0) {
+        const rad = Math.max(0.0065, Math.min(0.017, 0.0048 + pt.r * 0.0012));
+        const vs = octD.map(dv => vAdd(c, vScale(dv, rad)));
+        const col = [pt.rgba[0], pt.rgba[1], pt.rgba[2], 1.0];
+        for (const f of octF) pushTri(op, vs[f[0]], vs[f[1]], vs[f[2]], col);
+      }
+      if (pt.label) {
+        const cssCol = "rgb(" + Math.round(pt.rgba[0] * 255) + "," + Math.round(pt.rgba[1] * 255) + "," + Math.round(pt.rgba[2] * 255) + ")";
+        labels.push({ pos: c, text: pt.label, color: cssCol });
+      }
     }
 
     // Mặt đa giác bán trong suốt (vẽ sau lớp cạnh để luôn nhìn xuyên được).
@@ -424,7 +508,7 @@
     pushTri(ret, [-cw, 0.005, -cl], [cw, 0.005, -cl], [cw, 0.005, cl], [1,1,1,0.95]);
     pushTri(ret, [-cw, 0.005, -cl], [cw, 0.005, cl], [-cw, 0.005, cl], [1,1,1,0.95]);
 
-    return { op, tr, ret };
+    return { op, tr, ret, labels };
   }
 
   // Toán ma trận 4x4 cột-trước chuẩn WebGL / WebXR.
@@ -470,7 +554,124 @@
 
   const scene = loadSceneFromHash();
   titleEl.textContent = scene.t || "Mô hình AR 6DoF";
+  if (typeof scene.s === "string" && scene.s.trim()) {
+    subEl.textContent = scene.s.trim().slice(0, 140);
+  }
   const geo = buildGeometry(scene);
+
+  // Tạo node nhãn 3D bằng textContent (an toàn tuyệt đối chống XSS).
+  const labelEls = [];
+  if (labelLayer && Array.isArray(geo.labels)) {
+    for (const lb of geo.labels) {
+      const el = document.createElement("div");
+      el.className = "pt-lbl";
+      el.textContent = lb.text;
+      el.style.borderColor = lb.color;
+      labelLayer.appendChild(el);
+      labelEls.push({ el, pos: lb.pos });
+    }
+  }
+  let showLabels = true;
+  function hideAllLabels() {
+    for (const item of labelEls) item.el.style.display = "none";
+  }
+  function projectLabels(mvp, vw, vh) {
+    if (!showLabels || !labelEls.length) { hideAllLabels(); return; }
+    for (const item of labelEls) {
+      const p = item.pos;
+      const cx = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12];
+      const cy = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13];
+      const cw = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
+      if (!Number.isFinite(cw) || cw <= 0.001) {
+        item.el.style.display = "none";
+        continue;
+      }
+      const nx = cx / cw, ny = cy / cw;
+      if (nx < -1.08 || nx > 1.08 || ny < -1.08 || ny > 1.08) {
+        item.el.style.display = "none";
+        continue;
+      }
+      const sx = (nx * 0.5 + 0.5) * vw;
+      const sy = (-ny * 0.5 + 0.5) * vh;
+      item.el.style.display = "block";
+      item.el.style.transform = "translate3d(" + sx.toFixed(1) + "px," + sy.toFixed(1) + "px,0) translate(-50%,-135%)";
+    }
+  }
+
+  // Dựng ngăn kéo Thông số & KPIs giống Phòng Lab Trạm 1 (chỉ dùng textContent).
+  function populateInfoDrawer() {
+    if (!infoDrawer) return;
+    while (infoDrawer.firstChild) infoDrawer.removeChild(infoDrawer.firstChild);
+    const params = Array.isArray(scene.c) ? scene.c.filter(r => Array.isArray(r) && r.length >= 2) : [];
+    const kpis = Array.isArray(scene.k) ? scene.k.filter(r => Array.isArray(r) && r.length >= 2) : [];
+    if (!params.length && !kpis.length) {
+      const msg = document.createElement("div");
+      msg.className = "info-sec-title";
+      msg.textContent = "Chưa có thông số kèm theo (hãy mở từ Phòng Lab Trạm 1 để mang đủ số liệu).";
+      infoDrawer.appendChild(msg);
+      return;
+    }
+    if (params.length) {
+      const h = document.createElement("div");
+      h.className = "info-sec-title";
+      h.textContent = "Thông số mô hình đang xem";
+      infoDrawer.appendChild(h);
+      const list = document.createElement("div");
+      list.className = "param-list";
+      for (const r of params.slice(0, 12)) {
+        const row = document.createElement("div");
+        row.className = "param-row";
+        const kSpan = document.createElement("span");
+        kSpan.textContent = String(r[0] || "").slice(0, 60);
+        const vSpan = document.createElement("span");
+        vSpan.className = "pv";
+        vSpan.textContent = String(r[1] || "").slice(0, 40);
+        row.appendChild(kSpan);
+        row.appendChild(vSpan);
+        list.appendChild(row);
+      }
+      infoDrawer.appendChild(list);
+    }
+    if (kpis.length) {
+      const h2 = document.createElement("div");
+      h2.className = "info-sec-title";
+      h2.textContent = "Kết quả & Đại lượng (Trạm 1)";
+      infoDrawer.appendChild(h2);
+      const grid = document.createElement("div");
+      grid.className = "kpi-grid";
+      for (const k of kpis.slice(0, 12)) {
+        const card = document.createElement("div");
+        card.className = "kpi-card";
+        const kl = document.createElement("div");
+        kl.className = "kl";
+        kl.textContent = String(k[0] || "").slice(0, 48);
+        const kv = document.createElement("div");
+        kv.className = "kv";
+        kv.textContent = String(k[1] || "").slice(0, 64);
+        card.appendChild(kl);
+        card.appendChild(kv);
+        grid.appendChild(card);
+      }
+      infoDrawer.appendChild(grid);
+    }
+  }
+  populateInfoDrawer();
+
+  let showInfo = false;
+  function syncToggleButtons() {
+    btnToggleLabels.classList.toggle("active", showLabels);
+    btnToggleLabelsAR.classList.toggle("active", showLabels);
+    btnToggleInfo.classList.toggle("active", showInfo);
+    btnToggleInfoAR.classList.toggle("active", showInfo);
+    infoDrawer.classList.toggle("hide", !showInfo);
+  }
+  function toggleLabels() { showLabels = !showLabels; if (!showLabels) hideAllLabels(); syncToggleButtons(); }
+  function toggleInfo() { showInfo = !showInfo; syncToggleButtons(); }
+  btnToggleLabels.addEventListener("click", toggleLabels);
+  btnToggleLabelsAR.addEventListener("click", toggleLabels);
+  btnToggleInfo.addEventListener("click", toggleInfo);
+  btnToggleInfoAR.addEventListener("click", toggleInfo);
+  syncToggleButtons();
 
   // Khởi tạo WebGL 1.0 hỗ trợ WebXR.
   const gl = canvas.getContext("webgl", { alpha: true, antialias: true, xrCompatible: true }) ||
@@ -596,6 +797,7 @@
     gl.depthMask(false);
     drawMesh(trMesh, mvp, model, false);
     gl.depthMask(true);
+    projectLabels(mvp, window.innerWidth, window.innerHeight);
     requestAnimationFrame(renderPreview);
   }
   requestAnimationFrame(renderPreview);
@@ -720,6 +922,9 @@
         gl.depthMask(false);
         drawMesh(trMesh, mvp, modelMat, false);
         gl.depthMask(true);
+        if (view === pose.views[0]) projectLabels(mvp, window.innerWidth, window.innerHeight);
+      } else if (view === pose.views[0]) {
+        hideAllLabels();
       }
     }
   }
