@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>GSAI · AR 6DoF Bám Sàn Thật (WebXR)</title>
+<style>
+  :root {
+    --panel: rgba(8, 18, 34, 0.84);
+    --line: rgba(56, 189, 248, 0.48);
+    --accent: #38bdf8;
+    --emerald: #34d399;
+    --text: #f1f5f9;
+    --muted: #cbd5e1;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden;
+    background: radial-gradient(circle at 50% 38%, #102a46 0%, #07111f 74%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    touch-action: none;
+  }
+  #glCanvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none;
+  }
+  #xrOverlay {
+    position: fixed; inset: 0; pointer-events: none; z-index: 10;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom));
+  }
+  .top-row {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  }
+  .title-card {
+    pointer-events: auto;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 9px 12px; backdrop-filter: blur(10px);
+    max-width: 72vw;
+  }
+  .title-card h1 {
+    margin: 0; font-size: 14px; font-weight: 800; color: #7dd3fc; line-height: 1.3;
+  }
+  .title-card p {
+    margin: 2px 0 0; font-size: 11px; color: var(--muted); line-height: 1.35;
+  }
+  .badge {
+    pointer-events: auto;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 999px; padding: 6px 10px; font-size: 11px; font-weight: 700;
+    color: #bae6fd; white-space: nowrap; backdrop-filter: blur(10px);
+  }
+  .badge.ok { border-color: var(--emerald); color: #6ee7b7; }
+  .badge.warn { border-color: #fbbf24; color: #fde68a; }
+  .bottom-stack {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .prompt-pill {
+    background: rgba(6, 20, 38, 0.90); border: 1px solid rgba(52, 211, 153, 0.65);
+    color: #d1fae5; border-radius: 999px; padding: 7px 14px;
+    font-size: 12px; font-weight: 700; text-align: center; max-width: 92vw;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+  .dock {
+    pointer-events: auto;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 8px 10px; backdrop-filter: blur(12px);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 8px; max-width: 96vw;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.52);
+  }
+  button.btn {
+    appearance: none;
+    border: 1px solid rgba(148, 163, 184, 0.42);
+    background: rgba(15, 31, 56, 0.92);
+    color: var(--text);
+    border-radius: 11px;
+    padding: 9px 13px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    white-space: nowrap;
+  }
+  button.btn.primary {
+    background: linear-gradient(135deg, #0284c7, #0d9488);
+    border-color: #34d399;
+    color: #fff;
+    box-shadow: 0 0 18px rgba(52, 211, 153, 0.35);
+  }
+  button.btn.danger {
+    background: rgba(127, 29, 29, 0.85);
+    border-color: rgba(248, 113, 113, 0.65);
+    color: #fee2e2;
+  }
+  button.btn:disabled {
+    opacity: 0.55; cursor: not-allowed; box-shadow: none;
+  }
+  .slider-grp {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; color: var(--muted);
+    padding: 2px 4px; touch-action: manipulation;
+  }
+  .slider-grp input[type="range"] {
+    width: 96px; accent-color: #34d399; touch-action: manipulation;
+  }
+  .hide { display: none !important; }
+  .toast {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 30; pointer-events: none;
+    background: rgba(7, 17, 32, 0.94); border: 1px solid var(--accent);
+    color: #e0f2fe; border-radius: 12px; padding: 10px 16px;
+    font-size: 12.5px; font-weight: 600; text-align: center; max-width: 86vw;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="glCanvas"></canvas>
+
+<div id="xrOverlay">
+  <div class="top-row">
+    <div class="title-card">
+      <h1 id="modelTitle">Hình chóp S.ABCD (AR 6DoF)</h1>
+      <p id="modelSub">Xoay 1 ngón · Chụm 2 ngón thu phóng · Mở bằng Chrome Android để đặt lên sàn thật</p>
+    </div>
+    <div class="badge" id="xrBadge">⏳ Đang kiểm ARCore…</div>
+  </div>
+
+  <div class="bottom-stack">
+    <div class="prompt-pill" id="promptPill">Kéo xoay 360° để xem trước, rồi bấm Đặt lên sàn thật!</div>
+
+    <div class="dock" id="previewDock">
+      <button class="btn primary" id="btnStartXR">🧊 Bắt đầu AR 6DoF (Quét sàn thật)</button>
+      <button class="btn" id="btnResetView">↺ Đặt lại góc</button>
+    </div>
+
+    <div class="dock hide" id="arDock">
+      <div class="slider-grp">
+        <span>Cỡ</span>
+        <input id="arScaleInp" type="range" min="0.3" max="2.5" step="0.05" value="1.0">
+      </div>
+      <div class="slider-grp">
+        <span>Xoay</span>
+        <input id="arRotInp" type="range" min="0" max="360" step="2" value="0">
+      </div>
+      <button class="btn" id="btnRelocate">↺ Đặt lại vị trí</button>
+      <button class="btn danger" id="btnExitXR">✕ Thoát AR</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const canvas = document.getElementById("glCanvas");
+  const overlayEl = document.getElementById("xrOverlay");
+  const titleEl = document.getElementById("modelTitle");
+  const subEl = document.getElementById("modelSub");
+  const badgeEl = document.getElementById("xrBadge");
+  const promptEl = document.getElementById("promptPill");
+  const previewDock = document.getElementById("previewDock");
+  const arDock = document.getElementById("arDock");
+  const btnStartXR = document.getElementById("btnStartXR");
+  const btnResetView = document.getElementById("btnResetView");
+  const btnRelocate = document.getElementById("btnRelocate");
+  const btnExitXR = document.getElementById("btnExitXR");
+  const arScaleInp = document.getElementById("arScaleInp");
+  const arRotInp = document.getElementById("arRotInp");
+  const toastEl = document.getElementById("toast");
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.style.display = "none"; }, 3000);
+  }
+
+  // Mô hình mẫu mặc định (dùng khi mở trực tiếp trang không kèm #d=).
+  const DEMO_SCENE = {
+    t: "Hình chóp S.ABCD (mẫu AR 6DoF)",
+    l: [
+      [-1.4, -1.1, 0,  1.4, -1.1, 0, "#f8fafc", 2.4],
+      [ 1.4, -1.1, 0,  1.4,  1.1, 0, "#34d399", 2.4],
+      [ 1.4,  1.1, 0, -1.4,  1.1, 0, "#f8fafc", 2.4],
+      [-1.4,  1.1, 0, -1.4, -1.1, 0, "#f8fafc", 2.4],
+      [ 0.0,  0.0, 2.8, -1.4, -1.1, 0, "#f8fafc", 2.4],
+      [ 0.0,  0.0, 2.8,  1.4, -1.1, 0, "#f8fafc", 2.4],
+      [ 0.0,  0.0, 2.8,  1.4,  1.1, 0, "#f8fafc", 2.4],
+      [ 0.0,  0.0, 2.8, -1.4,  1.1, 0, "#f8fafc", 2.4],
+      [ 0.0,  0.0, 0.0,  0.0,  0.0, 2.8, "#38bdf8", 1.8],
+      [-0.7, -0.55, 1.4, 0.7, -0.55, 1.4, "#34d399", 2.6]
+    ],
+    f: [
+      [[-1.4,-1.1,0, 1.4,-1.1,0, 1.4,1.1,0, -1.4,1.1,0], "#fbbf24", 0.22],
+      [[0,0,2.8, 1.4,-1.1,0, 1.4,1.1,0], "#38bdf8", 0.30]
+    ],
+    p: [
+      [ 0.0,  0.0, 2.8, "#f8fafc", 6],
+      [-1.4, -1.1, 0.0, "#fde047", 5],
+      [ 1.4, -1.1, 0.0, "#fde047", 5],
+      [ 1.4,  1.1, 0.0, "#fde047", 5],
+      [-1.4,  1.1, 0.0, "#fde047", 5],
+      [ 0.0,  0.0, 0.0, "#38bdf8", 4],
+      [-0.7, -0.55, 1.4, "#34d399", 5.5],
+      [ 0.7, -0.55, 1.4, "#34d399", 5.5]
+    ]
+  };
+
+  function b64UrlDecodeUtf8(s) {
+    let b64 = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (typeof TextDecoder !== "undefined") {
+      return new TextDecoder("utf-8").decode(bytes);
+    }
+    return bin;
+  }
+
+  function loadSceneFromHash() {
+    const h = window.location.hash || "";
+    const m = /#d=([A-Za-z0-9\-_=]+)/.exec(h);
+    if (!m) return DEMO_SCENE;
+    try {
+      const parsed = JSON.parse(b64UrlDecodeUtf8(m[1]));
+      if (!parsed || typeof parsed !== "object") return DEMO_SCENE;
+      const hasAny = (Array.isArray(parsed.l) && parsed.l.length) ||
+                     (Array.isArray(parsed.f) && parsed.f.length) ||
+                     (Array.isArray(parsed.p) && parsed.p.length);
+      return hasAny ? parsed : DEMO_SCENE;
+    } catch (_) {
+      showToast("Không đọc được dữ liệu từ link, đang hiện mô hình mẫu S.ABCD.");
+      return DEMO_SCENE;
+    }
+  }
+
+  const NAMED_RGB = {
+    aqua:[0,1,1], black:[0.08,0.08,0.1], blue:[0.23,0.51,0.96], cyan:[0.13,0.83,0.93],
+    fuchsia:[0.91,0.47,0.98], gold:[0.98,0.75,0.14], gray:[0.58,0.64,0.72],
+    green:[0.13,0.77,0.37], grey:[0.58,0.64,0.72], lime:[0.52,0.8,0.09],
+    magenta:[0.93,0.28,0.6], orange:[0.98,0.45,0.09], pink:[0.96,0.45,0.71],
+    purple:[0.66,0.33,0.97], red:[0.94,0.27,0.27], silver:[0.8,0.84,0.88],
+    teal:[0.08,0.72,0.65], white:[0.97,0.98,0.99], yellow:[0.98,0.88,0.28]
+  };
+  function parseColor(str, defRgb, defA) {
+    let rgb = defRgb || [0.4, 0.91, 0.98];
+    let a = typeof defA === "number" ? defA : 1.0;
+    if (typeof str === "string") {
+      const s = str.trim().toLowerCase();
+      if (NAMED_RGB[s]) {
+        rgb = NAMED_RGB[s];
+      } else if (/^#[0-9a-f]{3}$/.test(s)) {
+        rgb = [parseInt(s[1] + s[1], 16) / 255, parseInt(s[2] + s[2], 16) / 255, parseInt(s[3] + s[3], 16) / 255];
+      } else if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(s)) {
+        rgb = [parseInt(s.slice(1, 3), 16) / 255, parseInt(s.slice(3, 5), 16) / 255, parseInt(s.slice(5, 7), 16) / 255];
+        if (s.length === 9) a = parseInt(s.slice(7, 9), 16) / 255;
+      } else {
+        const mm = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/.exec(s);
+        if (mm) {
+          rgb = [Math.max(0, Math.min(1, parseFloat(mm[1]) / 255)), Math.max(0, Math.min(1, parseFloat(mm[2]) / 255)), Math.max(0, Math.min(1, parseFloat(mm[3]) / 255))];
+          if (mm[4] !== undefined) a = Math.max(0, Math.min(1, parseFloat(mm[4])));
+        }
+      }
+    }
+    return [rgb[0], rgb[1], rgb[2], Math.max(0, Math.min(1, a))];
+  }
+
+  function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function vScale(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
+  function vCross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function vNorm(a) {
+    const m = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    return m <= 1e-12 ? [0, 1, 0] : [a[0] / m, a[1] / m, a[2] / m];
+  }
+  function finiteYup(x, y, z) {
+    const nx = Number(x), ny = Number(y), nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) return null;
+    if (Math.max(Math.abs(nx), Math.abs(ny), Math.abs(nz)) > 1e100) return null;
+    return [nx, nz, -ny];
+  }
+
+  function buildGeometry(scene) {
+    const lines = [], faces = [], pts = [], all = [];
+    if (Array.isArray(scene.l)) {
+      for (const s of scene.l) {
+        if (!Array.isArray(s) || s.length < 6) continue;
+        const a = finiteYup(s[0], s[1], s[2]);
+        const b = finiteYup(s[3], s[4], s[5]);
+        if (!a || !b) continue;
+        const d = vSub(b, a);
+        if (Math.hypot(d[0], d[1], d[2]) <= 1e-9) continue;
+        lines.push({ a, b, rgba: parseColor(s[6], [0.4, 0.91, 0.98], 1.0), w: Number(s[7]) || 2.2 });
+        all.push(a, b);
+      }
+    }
+    if (Array.isArray(scene.f)) {
+      for (const fl of scene.f) {
+        if (!Array.isArray(fl) || !Array.isArray(fl[0]) || fl[0].length < 9) continue;
+        const flat = fl[0];
+        const poly = [];
+        let ok = true;
+        for (let i = 0; i + 2 < flat.length; i += 3) {
+          const pv = finiteYup(flat[i], flat[i + 1], flat[i + 2]);
+          if (!pv) { ok = false; break; }
+          poly.push(pv);
+        }
+        if (!ok || poly.length < 3) continue;
+        const rgba = parseColor(fl[1], [0.98, 0.75, 0.14], typeof fl[2] === "number" ? fl[2] : 0.30);
+        faces.push({ pts: poly, rgba });
+        for (const p of poly) all.push(p);
+      }
+    }
+    if (Array.isArray(scene.p)) {
+      for (const pt of scene.p) {
+        if (!Array.isArray(pt) || pt.length < 3) continue;
+        const p = finiteYup(pt[0], pt[1], pt[2]);
+        if (!p) continue;
+        pts.push({ p, rgba: parseColor(pt[3], [0.99, 0.88, 0.28], 1.0), r: Number(pt[4]) || 4.8 });
+        all.push(p);
+      }
+    }
+    if (!all.length) return buildGeometry(DEMO_SCENE);
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const c of all) {
+      if (c[0] < minX) minX = c[0]; if (c[0] > maxX) maxX = c[0];
+      if (c[1] < minY) minY = c[1]; if (c[1] > maxY) maxY = c[1];
+      if (c[2] < minZ) minZ = c[2]; if (c[2] > maxZ) maxZ = c[2];
+    }
+    const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+    const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6);
+    const scale = 0.36 / span; // Chuẩn hóa 36cm thực tế trên sàn gạch.
+    const xf = p => [(p[0] - cx) * scale, (p[1] - minY) * scale, (p[2] - cz) * scale];
+
+    function pushTri(buf, v0, v1, v2, rgba) {
+      const n = vNorm(vCross(vSub(v1, v0), vSub(v2, v0)));
+      buf.pos.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+      buf.nrm.push(n[0], n[1], n[2], n[0], n[1], n[2], n[0], n[1], n[2]);
+      buf.col.push(rgba[0], rgba[1], rgba[2], rgba[3], rgba[0], rgba[1], rgba[2], rgba[3], rgba[0], rgba[1], rgba[2], rgba[3]);
+    }
+
+    const op = { pos: [], nrm: [], col: [] };
+    const tr = { pos: [], nrm: [], col: [] };
+
+    // Vòng bóng định vị nhẹ ngay dưới đáy y=0 giúp khối bám chắc thị giác xuống sàn thật.
+    const gRad = 0.24, gSeg = 32;
+    for (let i = 0; i < gSeg; i++) {
+      const a0 = i * 2 * Math.PI / gSeg, a1 = (i + 1) * 2 * Math.PI / gSeg;
+      const rIn = gRad * 0.94;
+      pushTri(tr, [Math.cos(a0) * rIn, 0.001, Math.sin(a0) * rIn], [Math.cos(a0) * gRad, 0.001, Math.sin(a0) * gRad], [Math.cos(a1) * gRad, 0.001, Math.sin(a1) * gRad], [0.22, 0.74, 0.97, 0.34]);
+      pushTri(tr, [Math.cos(a0) * rIn, 0.001, Math.sin(a0) * rIn], [Math.cos(a1) * gRad, 0.001, Math.sin(a1) * gRad], [Math.cos(a1) * rIn, 0.001, Math.sin(a1) * rIn], [0.22, 0.74, 0.97, 0.34]);
+    }
+
+    // Lăng trụ 3 mặt cho các cạnh/mũi tên.
+    for (const ln of lines) {
+      const a = xf(ln.a), b = xf(ln.b);
+      const axis = vSub(b, a);
+      const len = Math.hypot(axis[0], axis[1], axis[2]);
+      if (len <= 1e-6) continue;
+      const d = vScale(axis, 1 / len);
+      const ref = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      const u = vNorm(vCross(d, ref)), v = vNorm(vCross(d, u));
+      const rad = Math.max(0.0024, Math.min(0.0068, 0.0018 + ln.w * 0.001));
+      const ra = [], rb = [];
+      for (let k = 0; k < 3; k++) {
+        const ang = k * 2 * Math.PI / 3;
+        const off = vAdd(vScale(u, Math.cos(ang) * rad), vScale(v, Math.sin(ang) * rad));
+        ra.push(vAdd(a, off)); rb.push(vAdd(b, off));
+      }
+      const c = [ln.rgba[0], ln.rgba[1], ln.rgba[2], 1.0];
+      for (let k = 0; k < 3; k++) {
+        const nk = (k + 1) % 3;
+        pushTri(op, ra[k], ra[nk], rb[nk], c);
+        pushTri(op, ra[k], rb[nk], rb[k], c);
+      }
+    }
+
+    // Khối bát diện nổi rõ cho các đỉnh.
+    const octD = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    const octF = [[0,2,4],[4,2,1],[1,2,5],[5,2,0],[4,3,0],[1,3,4],[5,3,1],[0,3,5]];
+    for (const pt of pts) {
+      const c = xf(pt.p);
+      const rad = Math.max(0.0065, Math.min(0.017, 0.0048 + pt.r * 0.0012));
+      const vs = octD.map(dv => vAdd(c, vScale(dv, rad)));
+      const col = [pt.rgba[0], pt.rgba[1], pt.rgba[2], 1.0];
+      for (const f of octF) pushTri(op, vs[f[0]], vs[f[1]], vs[f[2]], col);
+    }
+
+    // Mặt đa giác bán trong suốt (vẽ sau lớp cạnh để luôn nhìn xuyên được).
+    for (const fc of faces) {
+      const p0 = xf(fc.pts[0]);
+      const col = [fc.rgba[0], fc.rgba[1], fc.rgba[2], Math.max(0.22, Math.min(0.72, fc.rgba[3]))];
+      for (let k = 1; k < fc.pts.length - 1; k++) {
+        pushTri(tr, p0, xf(fc.pts[k]), xf(fc.pts[k + 1]), col);
+      }
+    }
+
+    // Vòng định vị ARCore (reticle) quét mặt sàn.
+    const ret = { pos: [], nrm: [], col: [] };
+    const seg = 40, r1 = 0.09, r2 = 0.12;
+    for (let i = 0; i < seg; i++) {
+      const a0 = i * 2 * Math.PI / seg, a1 = (i + 1) * 2 * Math.PI / seg;
+      const c = i % 2 === 0 ? [0.20, 0.90, 0.65, 0.95] : [0.22, 0.74, 0.97, 0.95];
+      pushTri(ret, [Math.cos(a0)*r1, 0.004, Math.sin(a0)*r1], [Math.cos(a0)*r2, 0.004, Math.sin(a0)*r2], [Math.cos(a1)*r2, 0.004, Math.sin(a1)*r2], c);
+      pushTri(ret, [Math.cos(a0)*r1, 0.004, Math.sin(a0)*r1], [Math.cos(a1)*r2, 0.004, Math.sin(a1)*r2], [Math.cos(a1)*r1, 0.004, Math.sin(a1)*r1], c);
+    }
+    // Dấu (+) ở tâm vòng định vị.
+    const cw = 0.006, cl = 0.032;
+    pushTri(ret, [-cl, 0.005, -cw], [cl, 0.005, -cw], [cl, 0.005, cw], [1,1,1,0.95]);
+    pushTri(ret, [-cl, 0.005, -cw], [cl, 0.005, cw], [-cl, 0.005, cw], [1,1,1,0.95]);
+    pushTri(ret, [-cw, 0.005, -cl], [cw, 0.005, -cl], [cw, 0.005, cl], [1,1,1,0.95]);
+    pushTri(ret, [-cw, 0.005, -cl], [cw, 0.005, cl], [-cw, 0.005, cl], [1,1,1,0.95]);
+
+    return { op, tr, ret };
+  }
+
+  // Toán ma trận 4x4 cột-trước chuẩn WebGL / WebXR.
+  function m4Id() {
+    return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  }
+  function m4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+    return o;
+  }
+  function m4Persp(fovy, asp, near, far) {
+    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return new Float32Array([f/asp,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+  }
+  function m4LookAt(eye, tgt, up) {
+    const z = vNorm(vSub(eye, tgt));
+    const x = vNorm(vCross(up, z));
+    const y = vCross(z, x);
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),
+      -(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),
+      -(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]),
+      1
+    ]);
+  }
+  function m4TSR(tx, ty, tz, s, rotY) {
+    const c = Math.cos(rotY) * s, sn = Math.sin(rotY) * s;
+    return new Float32Array([
+      c, 0, -sn, 0,
+      0, s,   0, 0,
+      sn, 0,  c, 0,
+      tx, ty, tz, 1
+    ]);
+  }
+
+  const scene = loadSceneFromHash();
+  titleEl.textContent = scene.t || "Mô hình AR 6DoF";
+  const geo = buildGeometry(scene);
+
+  // Khởi tạo WebGL 1.0 hỗ trợ WebXR.
+  const gl = canvas.getContext("webgl", { alpha: true, antialias: true, xrCompatible: true }) ||
+             canvas.getContext("experimental-webgl", { alpha: true, antialias: true, xrCompatible: true });
+  if (!gl) {
+    badgeEl.textContent = "⚠️ Thiếu WebGL";
+    badgeEl.classList.add("warn");
+    promptEl.textContent = "Trình duyệt này chưa hỗ trợ WebGL để hiển thị 3D.";
+    btnStartXR.disabled = true;
+    return;
+  }
+
+  const VS_SRC = [
+    "attribute vec3 aPos;",
+    "attribute vec3 aNrm;",
+    "attribute vec4 aCol;",
+    "uniform mat4 uMVP;",
+    "uniform mat4 uModel;",
+    "varying vec3 vNrm;",
+    "varying vec4 vCol;",
+    "void main() {",
+    "  gl_Position = uMVP * vec4(aPos, 1.0);",
+    "  vNrm = (uModel * vec4(aNrm, 0.0)).xyz;",
+    "  vCol = aCol;",
+    "}"
+  ].join("\n");
+  const FS_SRC = [
+    "precision mediump float;",
+    "uniform float uUnlit;",
+    "varying vec3 vNrm;",
+    "varying vec4 vCol;",
+    "void main() {",
+    "  if (uUnlit > 0.5) { gl_FragColor = vCol; return; }",
+    "  float nLen = length(vNrm);",
+    "  vec3 n = nLen > 1e-5 ? vNrm / nLen : vec3(0.0, 1.0, 0.0);",
+    "  vec3 L = normalize(vec3(0.45, 0.85, 0.55));",
+    "  float diff = abs(dot(n, L));",
+    "  float lit = 0.56 + 0.44 * diff;",
+    "  gl_FragColor = vec4(vCol.rgb * lit, vCol.a);",
+    "}"
+  ].join("\n");
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    return sh;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS_SRC));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS_SRC));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const aPos = gl.getAttribLocation(prog, "aPos");
+  const aNrm = gl.getAttribLocation(prog, "aNrm");
+  const aCol = gl.getAttribLocation(prog, "aCol");
+  const uMVP = gl.getUniformLocation(prog, "uMVP");
+  const uModel = gl.getUniformLocation(prog, "uModel");
+  const uUnlit = gl.getUniformLocation(prog, "uUnlit");
+
+  function makeMesh(m) {
+    const count = m.pos.length / 3;
+    const bPos = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bPos); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.pos), gl.STATIC_DRAW);
+    const bNrm = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bNrm); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.nrm), gl.STATIC_DRAW);
+    const bCol = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bCol); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.col), gl.STATIC_DRAW);
+    return { bPos, bNrm, bCol, count };
+  }
+  const opMesh = makeMesh(geo.op);
+  const trMesh = makeMesh(geo.tr);
+  const retMesh = makeMesh(geo.ret);
+
+  function drawMesh(mesh, mvp, modelMat, unlit) {
+    if (!mesh.count) return;
+    gl.uniformMatrix4fv(uMVP, false, mvp);
+    gl.uniformMatrix4fv(uModel, false, modelMat);
+    gl.uniform1f(uUnlit, unlit ? 1.0 : 0.0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.bPos); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.bNrm); gl.enableVertexAttribArray(aNrm); gl.vertexAttribPointer(aNrm, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.bCol); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 4, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+
+  // Trạng thái xem trước 3D (khi chưa vào phiên ARCore).
+  let pYaw = 0.65, pPitch = 0.42, pDist = 0.85, pAuto = true;
+  let xrSession = null, xrRefSpace = null, xrHitSource = null;
+  let placed = false, hasHit = false, lastHitPos = [0, 0, 0], anchorPos = [0, 0, 0];
+  let arScale = 1.0, arRotY = 0.0;
+
+  function resizePreview() {
+    if (xrSession) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+    canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+  }
+  window.addEventListener("resize", resizePreview);
+  resizePreview();
+
+  function renderPreview() {
+    if (xrSession) return;
+    if (pAuto) pYaw += 0.005;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+
+    const tgt = [0, 0.16, 0];
+    const eye = [
+      pDist * Math.cos(pPitch) * Math.sin(pYaw),
+      0.16 + pDist * Math.sin(pPitch),
+      pDist * Math.cos(pPitch) * Math.cos(pYaw)
+    ];
+    const proj = m4Persp(Math.PI / 4, canvas.width / Math.max(1, canvas.height), 0.02, 20);
+    const view = m4LookAt(eye, tgt, [0, 1, 0]);
+    const model = m4Id();
+    const mvp = m4Mul(proj, m4Mul(view, model));
+    drawMesh(opMesh, mvp, model, false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    drawMesh(trMesh, mvp, model, false);
+    gl.depthMask(true);
+    requestAnimationFrame(renderPreview);
+  }
+  requestAnimationFrame(renderPreview);
+
+  // Điều khiển xem trước (1 ngón xoay, 2 ngón chụm phóng to).
+  let dragging = false, lx = 0, ly = 0, pinchDist = 0, activeTouches = 0;
+  canvas.addEventListener("pointerdown", e => {
+    if (xrSession || activeTouches >= 2) return;
+    dragging = true; pAuto = false; lx = e.clientX; ly = e.clientY;
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (xrSession || !dragging || activeTouches >= 2) return;
+    pYaw -= (e.clientX - lx) * 0.009;
+    pPitch = Math.max(-0.2, Math.min(1.38, pPitch + (e.clientY - ly) * 0.009));
+    lx = e.clientX; ly = e.clientY;
+  });
+  window.addEventListener("pointerup", () => { dragging = false; });
+  window.addEventListener("pointercancel", () => { dragging = false; });
+  canvas.addEventListener("touchstart", e => {
+    activeTouches = e.touches.length;
+    if (e.touches.length >= 2) {
+      dragging = false;
+      pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    }
+  }, { passive: true });
+  canvas.addEventListener("touchmove", e => {
+    activeTouches = e.touches.length;
+    if (xrSession || e.touches.length !== 2 || pinchDist <= 0) return;
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    pDist = Math.max(0.32, Math.min(2.4, pDist * (pinchDist / d)));
+    pinchDist = d;
+  }, { passive: true });
+  function resetTouch(e) { activeTouches = e.touches.length; if (activeTouches < 2) pinchDist = 0; }
+  canvas.addEventListener("touchend", resetTouch, { passive: true });
+  canvas.addEventListener("touchcancel", resetTouch, { passive: true });
+  canvas.addEventListener("wheel", e => {
+    if (xrSession) return;
+    e.preventDefault();
+    pDist = Math.max(0.32, Math.min(2.4, pDist * (e.deltaY > 0 ? 1.08 : 0.92)));
+  }, { passive: false });
+
+  btnResetView.addEventListener("click", () => {
+    pYaw = 0.65; pPitch = 0.42; pDist = 0.85; pAuto = true;
+  });
+
+  // Kiểm tra khả năng chạy WebXR ARCore thật.
+  let xrSupported = false;
+  async function checkXR() {
+    if (!navigator.xr || typeof navigator.xr.isSessionSupported !== "function") {
+      badgeEl.textContent = "ℹ️ Cần Chrome Android (ARCore)";
+      badgeEl.classList.add("warn");
+      btnStartXR.disabled = true;
+      promptEl.textContent = "Trình duyệt này chưa hỗ trợ WebXR ARCore (hãy mở bằng Chrome trên Android để đặt mô hình lên sàn thật 6DoF).";
+      return;
+    }
+    try {
+      xrSupported = await navigator.xr.isSessionSupported("immersive-ar");
+    } catch (_) {
+      xrSupported = false;
+    }
+    if (xrSupported) {
+      badgeEl.textContent = "✅ Sẵn sàng ARCore 6DoF";
+      badgeEl.classList.add("ok");
+      btnStartXR.disabled = false;
+      promptEl.textContent = "Máy hỗ trợ ARCore! Bấm nút bên dưới để quét sàn gạch & đặt mô hình đi vòng quanh 360°.";
+    } else {
+      badgeEl.textContent = "ℹ️ Chỉ hỗ trợ Android ARCore";
+      badgeEl.classList.add("warn");
+      btnStartXR.disabled = true;
+      promptEl.textContent = "Thiết bị này chưa hỗ trợ WebXR immersive-ar (Android Chrome + Google Play Services for AR). Anh vẫn xoay xem 3D mượt!";
+    }
+  }
+  checkXR();
+
+  function onXRFrame(time, frame) {
+    if (!xrSession) return;
+    xrSession.requestAnimationFrame(onXRFrame);
+    const pose = frame.getViewerPose(xrRefSpace);
+    if (!pose) return;
+    const layer = xrSession.renderState.baseLayer;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+
+    let hitMat = null;
+    if (!placed && xrHitSource) {
+      const hits = frame.getHitTestResults(xrHitSource);
+      if (hits.length > 0) {
+        const hp = hits[0].getPose(xrRefSpace);
+        if (hp) {
+          hitMat = hp.transform.matrix;
+          lastHitPos = [hitMat[12], hitMat[13], hitMat[14]];
+          hasHit = true;
+          promptEl.textContent = "🎯 Đã thấy mặt sàn! CHẠM MÀN HÌNH để ghim mô hình tại vòng xanh.";
+        }
+      } else {
+        hasHit = false;
+        promptEl.textContent = "📷 Di chuyển chậm điện thoại hướng xuống mặt sàn / bàn phẳng…";
+      }
+    }
+
+    for (const view of pose.views) {
+      const vp = layer.getViewport(view);
+      gl.viewport(vp.x, vp.y, vp.width, vp.height);
+      const vpMat = m4Mul(view.projectionMatrix, view.transform.inverse.matrix);
+      if (!placed && hitMat) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        drawMesh(retMesh, m4Mul(vpMat, hitMat), hitMat, true);
+        gl.depthMask(true);
+      }
+      if (placed) {
+        const modelMat = m4TSR(anchorPos[0], anchorPos[1], anchorPos[2], arScale, arRotY);
+        const mvp = m4Mul(vpMat, modelMat);
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+        drawMesh(opMesh, mvp, modelMat, false);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        drawMesh(trMesh, mvp, modelMat, false);
+        gl.depthMask(true);
+      }
+    }
+  }
+
+  function onXRSelect() {
+    if (!placed && hasHit) {
+      anchorPos = lastHitPos.slice();
+      placed = true;
+      promptEl.textContent = "🔒 Đã ghim mô hình xuống sàn! Đi vòng quanh 360° hoặc bước lại gần quan sát nhé.";
+      showToast("📌 Đã khóa mô hình lên sàn thật!");
+    }
+  }
+
+  function onXREnd() {
+    xrSession = null; xrRefSpace = null; xrHitSource = null;
+    placed = false; hasHit = false;
+    previewDock.classList.remove("hide");
+    arDock.classList.add("hide");
+    promptEl.textContent = "Đã thoát phiên AR. Bấm nút để quét sàn lại bất cứ lúc nào!";
+    resizePreview();
+    requestAnimationFrame(renderPreview);
+  }
+
+  btnStartXR.addEventListener("click", async () => {
+    if (!xrSupported || xrSession) return;
+    try {
+      const sess = await navigator.xr.requestSession("immersive-ar", {
+        requiredFeatures: ["hit-test"],
+        optionalFeatures: ["dom-overlay"],
+        domOverlay: { root: overlayEl }
+      });
+      xrSession = sess;
+      placed = false; hasHit = false;
+      sess.addEventListener("end", onXREnd);
+      sess.addEventListener("select", onXRSelect);
+      await gl.makeXRCompatible();
+      sess.updateRenderState({ baseLayer: new XRWebGLLayer(sess, gl) });
+      const viewerSpace = await sess.requestReferenceSpace("viewer");
+      xrHitSource = await sess.requestHitTestSource({ space: viewerSpace });
+      xrRefSpace = await sess.requestReferenceSpace("local");
+      previewDock.classList.add("hide");
+      arDock.classList.remove("hide");
+      promptEl.textContent = "📷 Di chuyển chậm điện thoại hướng xuống mặt sàn / bàn phẳng…";
+      sess.requestAnimationFrame(onXRFrame);
+    } catch (err) {
+      showToast("Không khởi động được ARCore (hãy cấp quyền Camera và thử lại trên Chrome Android).");
+      if (xrSession) { try { xrSession.end(); } catch (_) {} }
+    }
+  });
+
+  btnRelocate.addEventListener("click", () => {
+    placed = false;
+    promptEl.textContent = "📷 Hướng camera vào vị trí mới trên sàn → thấy vòng xanh thì chạm màn hình!";
+  });
+  btnExitXR.addEventListener("click", () => {
+    if (xrSession) xrSession.end();
+  });
+  arScaleInp.addEventListener("input", e => {
+    arScale = parseFloat(e.target.value) || 1.0;
+  });
+  arRotInp.addEventListener("input", e => {
+    arRotY = (parseFloat(e.target.value) || 0) * Math.PI / 180;
+  });
+})();
+</script>
+</body>
+</html>
